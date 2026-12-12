@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -152,7 +153,9 @@ fun WhatsAppActionButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    testTag: String = "whatsapp_share_button"
+    testTag: String = "whatsapp_share_button",
+    icon: ImageVector = Icons.Filled.Share,
+    containerColor: Color = WhatsAppGreen
 ) {
     Button(
         onClick = onClick,
@@ -161,12 +164,12 @@ fun WhatsAppActionButton(
             .testTag(testTag),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = WhatsAppGreen,
+            containerColor = containerColor,
             contentColor = Color.White
         )
     ) {
         Icon(
-            imageVector = Icons.Filled.Share,
+            imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(18.dp)
         )

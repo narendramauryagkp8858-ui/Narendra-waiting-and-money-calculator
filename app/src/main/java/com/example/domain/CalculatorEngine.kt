@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.data.local.CalculationEntity
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -27,7 +28,8 @@ enum class WeightUnit {
 
 enum class BillItemMode {
     WEIGHT,
-    PIECE
+    PIECE,
+    OLD_BALANCE
 }
 
 data class BillLineItem(
@@ -37,7 +39,8 @@ data class BillLineItem(
     val pricePerKg: BigDecimal,
     val weightInGrams: BigDecimal = BigDecimal.ZERO,
     val pieceQuantity: BigDecimal = BigDecimal.ZERO,
-    val amount: BigDecimal
+    val amount: BigDecimal,
+    val detailText: String = ""
 )
 
 data class CombinedBillTotals(
@@ -48,7 +51,9 @@ data class CombinedBillTotals(
     val totalPieces: BigDecimal,
     val weightItemCount: Int,
     val pieceItemCount: Int,
-    val totalAmount: BigDecimal
+    val totalAmount: BigDecimal,
+    val oldBalanceItemCount: Int = 0,
+    val totalOldBalanceAmount: BigDecimal = BigDecimal.ZERO
 )
 
 data class PieceMoneyResult(
@@ -388,9 +393,30 @@ object CalculatorEngine {
         }
     }
 
+    fun extractPositiveAmount(entity: CalculationEntity): BigDecimal? {
+        val primary = if (entity.calculationType == CalculationType.MONEY_TO_WEIGHT.key) {
+            entity.amountDisplay
+        } else {
+            entity.finalResult
+        }
+        val secondary = if (entity.calculationType == CalculationType.MONEY_TO_WEIGHT.key) {
+            entity.finalResult
+        } else {
+            entity.amountDisplay
+        }
+        return parseCurrencyAmount(primary) ?: parseCurrencyAmount(secondary)
+    }
+
+    private fun parseCurrencyAmount(raw: String): BigDecimal? {
+        if (raw.isBlank()) return null
+        val cleaned = raw.replace("₹", "").replace(",", "").trim()
+        return parsePositiveDecimal(cleaned)
+    }
+
     fun calculateCombinedBillTotals(items: List<BillLineItem>): CombinedBillTotals {
         val weightItems = items.filter { it.mode == BillItemMode.WEIGHT }
         val pieceItems = items.filter { it.mode == BillItemMode.PIECE }
+        val oldBalanceItems = items.filter { it.mode == BillItemMode.OLD_BALANCE }
 
         val totalGrams = weightItems.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.weightInGrams) }
             .setScale(2, RoundingMode.HALF_UP)
@@ -400,6 +426,9 @@ object CalculatorEngine {
         val totalKg = totalGrams.divide(THOUSAND, 3, RoundingMode.HALF_UP).stripTrailingZerosSafe()
         val totalPieces = pieceItems.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.pieceQuantity) }
             .setScale(3, RoundingMode.HALF_UP)
+            .stripTrailingZerosSafe()
+        val totalOldBalanceAmount = oldBalanceItems.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.amount) }
+            .setScale(2, RoundingMode.HALF_UP)
             .stripTrailingZerosSafe()
         val totalAmount = items.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.amount) }
             .setScale(2, RoundingMode.HALF_UP)
@@ -413,7 +442,9 @@ object CalculatorEngine {
             totalPieces = totalPieces,
             weightItemCount = weightItems.size,
             pieceItemCount = pieceItems.size,
-            totalAmount = totalAmount
+            totalAmount = totalAmount,
+            oldBalanceItemCount = oldBalanceItems.size,
+            totalOldBalanceAmount = totalOldBalanceAmount
         )
     }
 

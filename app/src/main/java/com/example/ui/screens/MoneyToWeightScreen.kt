@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AssistChip
@@ -64,13 +65,16 @@ import com.example.domain.BillLineItem
 import com.example.domain.CalculatorEngine
 import com.example.localization.LocalStrings
 import com.example.receipt.ReceiptFormatter
+import com.example.receipt.ReceiptPdfHelper
 import com.example.ui.components.NarendraTopBar
 import com.example.ui.components.ResultDetailRow
 import com.example.ui.components.WhatsAppActionButton
 import com.example.ui.theme.translucentCardBorderColor
 import com.example.ui.theme.translucentCardSurfaceColor
 import com.example.ui.viewmodel.MoneyToWeightViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -388,7 +392,7 @@ fun MoneyToWeightScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     WhatsAppActionButton(
-                                        text = strings.shareWhatsApp,
+                                        text = strings.shareWhatsAppText,
                                         onClick = {
                                             val existing = state.savedRecord
                                             if (existing != null) {
@@ -413,30 +417,66 @@ fun MoneyToWeightScreen(
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    OutlinedButton(
+                                    WhatsAppActionButton(
+                                        text = strings.shareWhatsAppJpg,
                                         onClick = {
-                                            val existing = state.savedRecord
-                                            if (existing != null) {
-                                                onOpenReceipt(existing.id)
-                                            } else {
-                                                viewModel.calculateAndSave { saved ->
-                                                    onOpenReceipt(saved.id)
+                                            val shareJpg: (com.example.data.local.CalculationEntity) -> Unit = { record ->
+                                                scope.launch {
+                                                    try {
+                                                        val uri = withContext(Dispatchers.IO) {
+                                                            ReceiptPdfHelper.createShareableJpgUri(
+                                                                context, record, shopProfile, strings
+                                                            )
+                                                        }
+                                                        val caption = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                                            record, shopProfile, strings
+                                                        )
+                                                        ReceiptPdfHelper.shareJpgDirectlyToWhatsApp(
+                                                            context, uri, caption, strings
+                                                        )
+                                                    } catch (_: Exception) {
+                                                        snackbarHostState.showSnackbar(strings.jpgError)
+                                                    }
                                                 }
                                             }
+                                            val existing = state.savedRecord
+                                            if (existing != null) {
+                                                shareJpg(existing)
+                                            } else {
+                                                viewModel.calculateAndSave { saved -> shareJpg(saved) }
+                                            }
                                         },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("m2w_view_receipt_button"),
-                                        shape = RoundedCornerShape(14.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(strings.viewReceipt)
-                                    }
+                                        testTag = "m2w_whatsapp_jpg_button",
+                                        icon = Icons.Filled.Image,
+                                        containerColor = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val existing = state.savedRecord
+                                        if (existing != null) {
+                                            onOpenReceipt(existing.id)
+                                        } else {
+                                            viewModel.calculateAndSave { saved ->
+                                                onOpenReceipt(saved.id)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("m2w_view_receipt_button"),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.viewReceipt)
                                 }
                             }
                         }

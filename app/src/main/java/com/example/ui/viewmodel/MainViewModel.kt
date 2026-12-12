@@ -149,6 +149,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         autoSaveActiveBill()
     }
 
+    fun addOldBalanceItemToBill(
+        title: String,
+        amount: BigDecimal,
+        detailText: String = ""
+    ) {
+        val strings = stringsFor(userPreferences.value.appLanguage)
+        val cleanTitle = title.trim().ifEmpty { strings.oldBalanceDefaultTitle }
+        val newItem = BillLineItem(
+            id = nextBillItemId++,
+            mode = BillItemMode.OLD_BALANCE,
+            itemName = cleanTitle,
+            pricePerKg = amount,
+            amount = amount,
+            detailText = detailText.trim()
+        )
+        _billItems.update { it + newItem }
+        autoSaveActiveBill()
+    }
+
+    fun addHistoryEntityToBill(entity: CalculationEntity): Boolean {
+        val amount = CalculatorEngine.extractPositiveAmount(entity) ?: return false
+        val strings = stringsFor(userPreferences.value.appLanguage)
+        val typeLabel = com.example.receipt.ReceiptFormatter.calculationTypeLabel(entity.calculationType, strings)
+        val title = if (entity.itemName.isNotBlank()) {
+            "${strings.oldBalanceTab}: ${entity.itemName}"
+        } else {
+            "${strings.oldBalanceTab}: $typeLabel"
+        }
+        val dateStr = com.example.receipt.ReceiptFormatter.formatTimestamp(entity.timestamp)
+        val detail = entity.detailsSummary.lineSequence().firstOrNull { it.isNotBlank() }
+            ?: listOf(entity.weightDisplay, entity.ratePerKg).filter { it.isNotBlank() }.joinToString(" × ")
+        val fullDetail = if (detail.isNotBlank()) "$dateStr • $detail" else dateStr
+
+        addOldBalanceItemToBill(
+            title = title,
+            amount = amount,
+            detailText = fullDetail
+        )
+        return true
+    }
+
     fun removeBillItem(id: Long) {
         _billItems.update { list -> list.filterNot { it.id == id } }
         if (_billItems.value.isNotEmpty()) {
@@ -169,7 +210,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             items = _billItems.value,
             kgLabel = strings.kgUnit,
             gramLabel = strings.gramUnit,
-            pieceLabel = strings.pieceUnit
+            pieceLabel = strings.pieceUnit,
+            oldBalanceLabel = strings.oldBalanceTab
         ) ?: return
 
         viewModelScope.launch {
@@ -182,7 +224,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         items: List<BillLineItem>,
         kgLabel: String,
         gramLabel: String,
-        pieceLabel: String
+        pieceLabel: String,
+        oldBalanceLabel: String
     ): CalculationEntity? {
         if (items.isEmpty()) return null
 
@@ -190,19 +233,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val totalWeightHuman = CalculatorEngine.formatGramsHuman(totals.totalWeightInGrams, kgLabel, gramLabel)
         val totalWeightKgStr = "${CalculatorEngine.formatPlainNumber(totals.totalWeightInKg, 3)} KG"
         val totalPiecesStr = CalculatorEngine.formatPlainNumber(totals.totalPieces, 3)
+        val totalOldBalStr = CalculatorEngine.formatAmount(totals.totalOldBalanceAmount)
         val totalAmountStr = CalculatorEngine.formatAmount(totals.totalAmount)
 
         val weightOrQtyDisplay = buildList {
             if (totals.weightItemCount > 0) add("$totalWeightHuman ($totalWeightKgStr)")
             if (totals.pieceItemCount > 0) add("$totalPiecesStr $pieceLabel")
+            if (totals.oldBalanceItemCount > 0) add("$oldBalanceLabel: $totalOldBalStr")
         }.joinToString(" • ")
 
-        val distinctRatesAndModes = items.map { it.mode to CalculatorEngine.formatAmount(it.pricePerKg) }.distinct()
-        val rateDisplay = if (distinctRatesAndModes.size == 1) {
-            val (mode, rate) = distinctRatesAndModes.first()
-            if (mode == BillItemMode.PIECE) "$rate / $pieceLabel" else "$rate / KG"
-        } else {
-            "Multiple"
+        val regularItems = items.filter { it.mode != BillItemMode.OLD_BALANCE }
+        val distinctRatesAndModes = regularItems.map { it.mode to CalculatorEngine.formatAmount(it.pricePerKg) }.distinct()
+        val rateDisplay = when {
+            distinctRatesAndModes.size == 1 -> {
+                val (mode, rate) = distinctRatesAndModes.first()
+                if (mode == BillItemMode.PIECE) "$rate / $pieceLabel" else "$rate / KG"
+            }
+            regularItems.isEmpty() && totals.oldBalanceItemCount > 0 -> oldBalanceLabel
+            else -> "Multiple"
         }
 
         val lines = items.mapIndexed { idx, item ->
@@ -218,6 +266,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val qtyStr = CalculatorEngine.formatPlainNumber(item.pieceQuantity, 3)
                     val rateStr = "${CalculatorEngine.formatAmount(item.pricePerKg)}/$pieceLabel"
                     "${idx + 1}. $labelPrefix$qtyStr $pieceLabel × $rateStr = $amtStr"
+                }
+                BillItemMode.OLD_BALANCE -> {
+                    val title = item.itemName.ifBlank { oldBalanceLabel }
+                    val detailPart = if (item.detailText.isNotBlank()) " (${item.detailText})" else ""
+                    "${idx + 1}. $title$detailPart = $amtStr"
                 }
             }
         }.joinToString("\n")
@@ -248,11 +301,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pieceLabel: String = "Piece",
         onSaved: (CalculationEntity) -> Unit
     ) {
+        val strings = stringsFor(userPreferences.value.appLanguage)
         val entity = buildCombinedBillEntity(
             items = _billItems.value,
             kgLabel = kgLabel,
             gramLabel = gramLabel,
-            pieceLabel = pieceLabel
+            pieceLabel = pieceLabel,
+            oldBalanceLabel = strings.oldBalanceTab
         ) ?: return
 
         viewModelScope.launch {

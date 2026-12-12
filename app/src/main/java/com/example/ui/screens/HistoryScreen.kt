@@ -22,12 +22,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,15 +63,19 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.CalculationEntity
 import com.example.data.local.ShopProfile
 import com.example.domain.CalculationType
+import com.example.domain.CalculatorEngine
 import com.example.localization.LocalStrings
 import com.example.receipt.ReceiptFormatter
+import com.example.receipt.ReceiptPdfHelper
 import com.example.ui.components.ConfirmClearHistoryDialog
 import com.example.ui.components.NarendraTopBar
 import com.example.ui.components.ResultDetailRow
 import com.example.ui.theme.WhatsAppGreen
 import com.example.ui.theme.translucentCardBorderColor
 import com.example.ui.theme.translucentCardSurfaceColor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HistoryScreen(
@@ -78,6 +85,8 @@ fun HistoryScreen(
     onRestoreItem: (CalculationEntity) -> Unit,
     onClearAll: () -> Unit,
     onOpenReceipt: (Long) -> Unit,
+    onAddToBill: (CalculationEntity) -> Boolean,
+    onOpenCombinedBill: () -> Unit,
     onBack: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -249,6 +258,21 @@ fun HistoryScreen(
                                     }
                                 },
                                 onViewReceipt = { onOpenReceipt(item.id) },
+                                onAddToBill = {
+                                    if (onAddToBill(item)) {
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            val res = snackbarHostState.showSnackbar(
+                                                message = strings.addedToBill,
+                                                actionLabel = strings.viewFullBill,
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (res == SnackbarResult.ActionPerformed) {
+                                                onOpenCombinedBill()
+                                            }
+                                        }
+                                    }
+                                },
                                 onShareWhatsApp = {
                                     val text = ReceiptFormatter.buildWhatsAppTextReceipt(
                                         item, shopProfile, strings
@@ -256,6 +280,25 @@ fun HistoryScreen(
                                     ReceiptFormatter.shareDirectlyToWhatsApp(
                                         context, text, strings
                                     )
+                                },
+                                onShareWhatsAppJpg = {
+                                    scope.launch {
+                                        try {
+                                            val uri = withContext(Dispatchers.IO) {
+                                                ReceiptPdfHelper.createShareableJpgUri(
+                                                    context, item, shopProfile, strings
+                                                )
+                                            }
+                                            val caption = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                                item, shopProfile, strings
+                                            )
+                                            ReceiptPdfHelper.shareJpgDirectlyToWhatsApp(
+                                                context, uri, caption, strings
+                                            )
+                                        } catch (_: Exception) {
+                                            snackbarHostState.showSnackbar(strings.jpgError)
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -281,7 +324,9 @@ private fun HistoryItemCard(
     item: CalculationEntity,
     onDelete: () -> Unit,
     onViewReceipt: () -> Unit,
-    onShareWhatsApp: () -> Unit
+    onAddToBill: () -> Unit,
+    onShareWhatsApp: () -> Unit,
+    onShareWhatsAppJpg: () -> Unit
 ) {
     val strings = LocalStrings.current
     val calcType = remember(item.calculationType) { CalculationType.fromKey(item.calculationType) }
@@ -401,12 +446,16 @@ private fun HistoryItemCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
+            val canAddToBill = remember(item) {
+                CalculatorEngine.extractPositiveAmount(item) != null
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.finalResultLabel,
                         style = MaterialTheme.typography.labelMedium,
@@ -420,31 +469,71 @@ private fun HistoryItemCard(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onViewReceipt,
+                if (canAddToBill) {
+                    FilledTonalButton(
+                        onClick = onAddToBill,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("history_add_to_bill_${item.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                            imageVector = Icons.Filled.AddShoppingCart,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.viewReceipt)
+                        Text(strings.addToBillShort)
                     }
+                }
+            }
 
-                    IconButton(
-                        onClick = onShareWhatsApp,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = strings.shareWhatsApp,
-                            tint = WhatsAppGreen
-                        )
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onViewReceipt,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("history_view_receipt_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.viewReceipt)
+                }
+
+                IconButton(
+                    onClick = onShareWhatsApp,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("history_share_text_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = strings.shareWhatsAppText,
+                        tint = WhatsAppGreen
+                    )
+                }
+
+                IconButton(
+                    onClick = onShareWhatsAppJpg,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("history_share_jpg_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Image,
+                        contentDescription = strings.shareWhatsAppJpg,
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
                 }
             }
         }

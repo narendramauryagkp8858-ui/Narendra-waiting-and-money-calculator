@@ -200,11 +200,15 @@ private fun AppNavGraph(mainViewModel: MainViewModel) {
         composable(Routes.COMBINED_BILL) {
             val shopProfile by mainViewModel.shopProfile.collectAsStateWithLifecycle()
             val billItems by mainViewModel.billItems.collectAsStateWithLifecycle()
+            val historyItems by mainViewModel.calculationHistory.collectAsStateWithLifecycle()
             CombinedBillScreen(
                 billItems = billItems,
+                historyItems = historyItems,
                 shopProfile = shopProfile,
                 onAddWeightItem = mainViewModel::addWeightItemToBill,
                 onAddPieceItem = mainViewModel::addPieceItemToBill,
+                onAddOldBalanceItem = mainViewModel::addOldBalanceItemToBill,
+                onAddHistoryItem = mainViewModel::addHistoryEntityToBill,
                 onRemoveItem = mainViewModel::removeBillItem,
                 onClearBill = mainViewModel::clearBillItems,
                 onSaveBillToHistory = mainViewModel::saveCombinedBillToHistory,
@@ -234,6 +238,8 @@ private fun AppNavGraph(mainViewModel: MainViewModel) {
                 onRestoreItem = mainViewModel::restoreHistoryItem,
                 onClearAll = mainViewModel::clearAllHistory,
                 onOpenReceipt = onOpenReceipt,
+                onAddToBill = mainViewModel::addHistoryEntityToBill,
+                onOpenCombinedBill = onNavigateCombinedBill,
                 onBack = onBack
             )
         }

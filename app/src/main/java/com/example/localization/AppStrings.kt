@@ -159,7 +159,25 @@ data class AppStrings(
     val weightOrQtyLabel: String,
     val entryDeletedMsg: String,
     val undo: String,
-    val dataUpdateSafeNote: String
+    val dataUpdateSafeNote: String,
+    // Purana Hisab (Old Balance) & JPG Photo Receipt
+    val oldBalanceTab: String,
+    val oldBalanceDefaultTitle: String,
+    val oldBalanceNoteLabel: String,
+    val oldBalanceNoteHint: String,
+    val oldBalanceAmountLabel: String,
+    val addOldBalanceBtn: String,
+    val pickFromHistoryBtn: String,
+    val pickFromHistoryTitle: String,
+    val noHistoryToPickMsg: String,
+    val totalOldBalanceLabel: String,
+    val addToBillShort: String,
+    val shareWhatsAppText: String,
+    val shareWhatsAppJpg: String,
+    val shareAsJpg: String,
+    val downloadJpg: String,
+    val jpgSavedSuccess: String,
+    val jpgError: String
 )
 
 val EnglishStrings = AppStrings(
@@ -308,7 +326,24 @@ val EnglishStrings = AppStrings(
     weightOrQtyLabel = "Weight / Qty",
     entryDeletedMsg = "Calculation deleted from history",
     undo = "Undo",
-    dataUpdateSafeNote = "Update-Safe Storage: History, shop profile & logo stay safe when updating the app."
+    dataUpdateSafeNote = "Update-Safe Storage: History, shop profile & logo stay safe when updating the app.",
+    oldBalanceTab = "Old Balance",
+    oldBalanceDefaultTitle = "Old Balance (Hisab)",
+    oldBalanceNoteLabel = "Hisab Note / Label (Optional)",
+    oldBalanceNoteHint = "e.g. Previous dues, Date, Name",
+    oldBalanceAmountLabel = "Old Balance Amount (₹)",
+    addOldBalanceBtn = "Add Old Balance to Bill",
+    pickFromHistoryBtn = "Pick from History",
+    pickFromHistoryTitle = "Add Old Hisab from History",
+    noHistoryToPickMsg = "No saved ₹ calculations found in history yet.",
+    totalOldBalanceLabel = "Old Balance (Hisab)",
+    addToBillShort = "+ Bill",
+    shareWhatsAppText = "WhatsApp Text",
+    shareWhatsAppJpg = "WhatsApp JPG",
+    shareAsJpg = "Share JPG Photo",
+    downloadJpg = "Save JPG",
+    jpgSavedSuccess = "JPG photo receipt saved successfully",
+    jpgError = "Unable to generate JPG photo receipt"
 )
 
 val HindiStrings = AppStrings(
@@ -457,7 +492,24 @@ val HindiStrings = AppStrings(
     weightOrQtyLabel = "वज़न / पीस",
     entryDeletedMsg = "हिसाब इतिहास से हटा दिया गया",
     undo = "वापस लाएं",
-    dataUpdateSafeNote = "अपडेट-सुरक्षित डेटा: ऐप का नया अपडेट इंस्टॉल करने पर भी आपका सारा हिसाब, दुकान प्रोफ़ाइल और लोगो सुरक्षित रहेगा।"
+    dataUpdateSafeNote = "अपडेट-सुरक्षित डेटा: ऐप का नया अपडेट इंस्टॉल करने पर भी आपका सारा हिसाब, दुकान प्रोफ़ाइल और लोगो सुरक्षित रहेगा।",
+    oldBalanceTab = "पुराना हिसाब",
+    oldBalanceDefaultTitle = "पुराना हिसाब (बकाया)",
+    oldBalanceNoteLabel = "पुराना हिसाब विवरण (वैकल्पिक)",
+    oldBalanceNoteHint = "जैसे: पिछला बकाया, तारीख, नाम",
+    oldBalanceAmountLabel = "पुराने हिसाब की राशि (₹)",
+    addOldBalanceBtn = "बिल में पुराना हिसाब जोड़ें",
+    pickFromHistoryBtn = "इतिहास से जोड़ें",
+    pickFromHistoryTitle = "इतिहास से पुराना हिसाब चुनें",
+    noHistoryToPickMsg = "इतिहास में अभी कोई ₹ हिसाब उपलब्ध नहीं है।",
+    totalOldBalanceLabel = "पुराना हिसाब",
+    addToBillShort = "+ बिल",
+    shareWhatsAppText = "WhatsApp टेक्स्ट",
+    shareWhatsAppJpg = "WhatsApp JPG फोटो",
+    shareAsJpg = "JPG फोटो शेयर करें",
+    downloadJpg = "JPG फोटो सेव करें",
+    jpgSavedSuccess = "JPG फोटो रसीद सफलतापूर्वक सेव हो गई",
+    jpgError = "JPG फोटो रसीद बनाने में समस्या आई"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

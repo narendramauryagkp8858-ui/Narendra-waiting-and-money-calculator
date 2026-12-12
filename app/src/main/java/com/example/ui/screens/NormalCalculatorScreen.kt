@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -28,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,12 +52,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.ShopProfile
 import com.example.localization.LocalStrings
 import com.example.receipt.ReceiptFormatter
+import com.example.receipt.ReceiptPdfHelper
 import com.example.ui.components.NarendraTopBar
 import com.example.ui.components.WhatsAppActionButton
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.translucentCardBorderColor
 import com.example.ui.theme.translucentCardSurfaceColor
 import com.example.ui.viewmodel.NormalCalculatorViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NormalCalculatorScreen(
@@ -65,6 +73,8 @@ fun NormalCalculatorScreen(
     val strings = LocalStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val displayScrollState = rememberScrollState()
     val numberKeyBg = translucentCardSurfaceColor(lightAlpha = 0.68f, darkAlpha = 0.64f)
     val row789 = remember { listOf("7", "8", "9") }
@@ -88,7 +98,8 @@ fun NormalCalculatorScreen(
                 title = strings.normalCalculatorTitle,
                 onBack = onBack
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -193,13 +204,13 @@ fun NormalCalculatorScreen(
                     }
                 }
 
-                // Direct WhatsApp Share & Receipt Bar
+                // Direct WhatsApp Text, JPG & Receipt Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WhatsAppActionButton(
-                        text = strings.shareWhatsApp,
+                        text = strings.shareWhatsAppText,
                         onClick = {
                             val existing = state.lastSavedRecord
                             if (existing != null && state.justEvaluated) {
@@ -220,30 +231,66 @@ fun NormalCalculatorScreen(
                         modifier = Modifier.weight(1f)
                     )
 
-                    OutlinedButton(
+                    WhatsAppActionButton(
+                        text = strings.shareWhatsAppJpg,
                         onClick = {
-                            val existing = state.lastSavedRecord
-                            if (existing != null && state.justEvaluated) {
-                                onOpenReceipt(existing.id)
-                            } else {
-                                viewModel.onEquals { saved ->
-                                    onOpenReceipt(saved.id)
+                            val shareJpg: (com.example.data.local.CalculationEntity) -> Unit = { record ->
+                                scope.launch {
+                                    try {
+                                        val uri = withContext(Dispatchers.IO) {
+                                            ReceiptPdfHelper.createShareableJpgUri(
+                                                context, record, shopProfile, strings
+                                            )
+                                        }
+                                        val caption = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                            record, shopProfile, strings
+                                        )
+                                        ReceiptPdfHelper.shareJpgDirectlyToWhatsApp(
+                                            context, uri, caption, strings
+                                        )
+                                    } catch (_: Exception) {
+                                        snackbarHostState.showSnackbar(strings.jpgError)
+                                    }
                                 }
                             }
+                            val existing = state.lastSavedRecord
+                            if (existing != null && state.justEvaluated) {
+                                shareJpg(existing)
+                            } else {
+                                viewModel.onEquals { saved -> shareJpg(saved) }
+                            }
                         },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("calc_receipt_button"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.viewReceipt)
-                    }
+                        testTag = "calc_whatsapp_jpg_button",
+                        icon = Icons.Filled.Image,
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val existing = state.lastSavedRecord
+                        if (existing != null && state.justEvaluated) {
+                            onOpenReceipt(existing.id)
+                        } else {
+                            viewModel.onEquals { saved ->
+                                onOpenReceipt(saved.id)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("calc_receipt_button"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.viewReceipt)
                 }
 
                 // Keypad Grid

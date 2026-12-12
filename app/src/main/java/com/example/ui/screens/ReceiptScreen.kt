@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.Button
@@ -111,6 +112,28 @@ fun ReceiptScreen(
                 }
                 snackbarHostState.showSnackbar(
                     if (success) strings.pdfSavedSuccess else strings.pdfError
+                )
+            }
+        }
+    }
+
+    val createJpgLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/jpeg")
+    ) { uri ->
+        val currentCalc = calculation
+        if (uri != null && currentCalc != null) {
+            scope.launch {
+                val success = withContext(Dispatchers.IO) {
+                    ReceiptPdfHelper.writeJpgToDestinationUri(
+                        context = context,
+                        destinationUri = uri,
+                        calculation = currentCalc,
+                        shopProfile = shopProfile,
+                        strings = strings
+                    )
+                }
+                snackbarHostState.showSnackbar(
+                    if (success) strings.jpgSavedSuccess else strings.jpgError
                 )
             }
         }
@@ -340,36 +363,113 @@ fun ReceiptScreen(
                             }
                         }
 
-                        // Action Buttons: Direct WhatsApp, Share via Other Apps, Share PDF, Download PDF, Print Receipt
+                        // Action Buttons: Direct WhatsApp Text & JPG, Share/Save JPG, Share/Save PDF, Other Apps, Print
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WhatsAppActionButton(
-                                text = strings.shareWhatsApp,
-                                onClick = {
-                                    val text = ReceiptFormatter.buildWhatsAppTextReceipt(
-                                        calc, shopProfile, strings
-                                    )
-                                    ReceiptFormatter.shareDirectlyToWhatsApp(context, text, strings)
-                                },
-                                testTag = "receipt_share_whatsapp_button",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                            )
-
-                            OutlinedButton(
-                                onClick = {
-                                    val text = ReceiptFormatter.buildWhatsAppTextReceipt(
-                                        calc, shopProfile, strings
-                                    )
-                                    ReceiptFormatter.shareText(context, text, strings.shareChooserTitle)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("receipt_share_text_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(strings.shareToOtherApps)
+                                WhatsAppActionButton(
+                                    text = strings.shareWhatsAppText,
+                                    onClick = {
+                                        val text = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                            calc, shopProfile, strings
+                                        )
+                                        ReceiptFormatter.shareDirectlyToWhatsApp(context, text, strings)
+                                    },
+                                    testTag = "receipt_share_whatsapp_button",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                )
+
+                                WhatsAppActionButton(
+                                    text = strings.shareWhatsAppJpg,
+                                    onClick = {
+                                        scope.launch {
+                                            try {
+                                                val uri = withContext(Dispatchers.IO) {
+                                                    ReceiptPdfHelper.createShareableJpgUri(
+                                                        context, calc, shopProfile, strings
+                                                    )
+                                                }
+                                                val caption = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                                    calc, shopProfile, strings
+                                                )
+                                                ReceiptPdfHelper.shareJpgDirectlyToWhatsApp(
+                                                    context, uri, caption, strings
+                                                )
+                                            } catch (_: Exception) {
+                                                snackbarHostState.showSnackbar(strings.jpgError)
+                                            }
+                                        }
+                                    },
+                                    testTag = "receipt_share_whatsapp_jpg_button",
+                                    icon = Icons.Filled.Image,
+                                    containerColor = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            try {
+                                                val uri = withContext(Dispatchers.IO) {
+                                                    ReceiptPdfHelper.createShareableJpgUri(
+                                                        context, calc, shopProfile, strings
+                                                    )
+                                                }
+                                                val caption = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                                    calc, shopProfile, strings
+                                                )
+                                                ReceiptPdfHelper.shareJpg(
+                                                    context, uri, strings.shareAsJpg, caption
+                                                )
+                                            } catch (_: Exception) {
+                                                snackbarHostState.showSnackbar(strings.jpgError)
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("receipt_share_jpg_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Image,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.shareAsJpg)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        createJpgLauncher.launch("Receipt_${calc.id}.jpg")
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("receipt_download_jpg_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.downloadJpg)
+                                }
                             }
 
                             Row(
@@ -428,23 +528,44 @@ fun ReceiptScreen(
                                 }
                             }
 
-                            OutlinedButton(
-                                onClick = {
-                                    ReceiptPdfHelper.printReceipt(context, calc, shopProfile, strings)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("receipt_print_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Print,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(strings.printReceipt)
+                                OutlinedButton(
+                                    onClick = {
+                                        val text = ReceiptFormatter.buildWhatsAppTextReceipt(
+                                            calc, shopProfile, strings
+                                        )
+                                        ReceiptFormatter.shareText(context, text, strings.shareChooserTitle)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("receipt_share_text_button")
+                                ) {
+                                    Text(strings.shareToOtherApps)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        ReceiptPdfHelper.printReceipt(context, calc, shopProfile, strings)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("receipt_print_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Print,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.printReceipt)
+                                }
                             }
                         }
                     }

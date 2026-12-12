@@ -1,5 +1,6 @@
 package com.example.receipt
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -20,6 +21,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.local.CalculationEntity
 import com.example.data.local.ShopProfile
@@ -27,6 +29,7 @@ import com.example.localization.AppStrings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 object ReceiptPdfHelper {
 
@@ -51,6 +54,109 @@ object ReceiptPdfHelper {
         return baos.toByteArray()
     }
 
+    fun generateJpgBytes(
+        calculation: CalculationEntity,
+        shopProfile: ShopProfile,
+        strings: AppStrings
+    ): ByteArray {
+        val logicalWidth = 540f
+        val scaleFactor = 2f
+        val requiredLogicalHeight = measureReceiptHeight(
+            pageWidth = logicalWidth,
+            calculation = calculation,
+            shopProfile = shopProfile,
+            strings = strings
+        ).coerceAtLeast(620f)
+
+        val bitmapWidth = (logicalWidth * scaleFactor).roundToInt()
+        val bitmapHeight = (requiredLogicalHeight * scaleFactor).roundToInt()
+        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = Canvas(bitmap)
+            canvas.scale(scaleFactor, scaleFactor)
+            drawReceiptPage(
+                canvas = canvas,
+                pageWidth = logicalWidth,
+                pageHeight = requiredLogicalHeight,
+                calculation = calculation,
+                shopProfile = shopProfile,
+                strings = strings
+            )
+            val baos = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, baos)
+            baos.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun measureReceiptHeight(
+        pageWidth: Float,
+        calculation: CalculationEntity,
+        shopProfile: ShopProfile,
+        strings: AppStrings
+    ): Float {
+        val margin = 44f
+        val contentWidth = pageWidth - (margin * 2)
+        val cardTop = 28f
+        var y = cardTop + 44f
+
+        if (shopProfile.logoPath.isNotBlank() && File(shopProfile.logoPath).exists()) {
+            y += 72f + 18f
+        }
+        y += 24f // shop name
+        if (shopProfile.ownerName.isNotBlank()) y += 18f
+        if (shopProfile.mobileNumber.isNotBlank()) y += 18f
+        if (shopProfile.address.isNotBlank()) {
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f }
+            val lines = wrapTextLines(shopProfile.address, contentWidth - 20f, subPaint)
+            y += (lines.size * 17f) + 6f
+        }
+        y += 8f + 28f + 28f // divider + header
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val rows = listOf(
+            strings.dateTimeLabel to ReceiptFormatter.formatTimestamp(calculation.timestamp),
+            strings.calculationTypeLabel to ReceiptFormatter.calculationTypeLabel(calculation.calculationType, strings),
+            "Item" to calculation.itemName,
+            ReceiptFormatter.rateFieldLabel(calculation.calculationType, strings) to calculation.ratePerKg,
+            ReceiptFormatter.quantityOrWeightFieldLabel(calculation.calculationType, strings) to calculation.weightDisplay,
+            strings.amountLabel to calculation.amountDisplay
+        )
+        rows.forEach { (label, value) ->
+            if (value.isNotBlank()) {
+                val maxSingleRowValueWidth = contentWidth - 24f - labelPaint.measureText(label) - 12f
+                val valLines = wrapTextLines(value, maxSingleRowValueWidth.coerceAtLeast(160f), valuePaint)
+                y += if (valLines.size <= 1 && valuePaint.measureText(value) <= maxSingleRowValueWidth) {
+                    28f
+                } else {
+                    val wrapped = wrapTextLines(value, contentWidth - 24f, valuePaint)
+                    20f + (wrapped.size * 18f) + 10f
+                }
+            }
+        }
+
+        if (calculation.detailsSummary.isNotBlank()) {
+            y += 4f + 20f
+            val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12.5f }
+            val detailMaxW = contentWidth - 24f
+            calculation.detailsSummary.lines().forEach { line ->
+                val wrapped = wrapTextLines(line, detailMaxW, detailPaint)
+                y += (wrapped.size.coerceAtLeast(1) * 18f)
+            }
+            y += 6f
+        }
+
+        y += 8f + 24f // divider
+        y += 66f // total box
+        y += 42f // footer & bottom card padding
+        return y + 36f
+    }
+
     private fun drawReceiptPage(
         canvas: Canvas,
         pageWidth: Float,
@@ -61,9 +167,11 @@ object ReceiptPdfHelper {
     ) {
         canvas.drawColor(Color.WHITE)
 
-        val margin = 52f
+        val margin = if (pageWidth < 560f) 44f else 52f
         val contentWidth = pageWidth - (margin * 2)
-        val cardRect = RectF(margin - 12f, 36f, pageWidth - margin + 12f, pageHeight - 48f)
+        val cardTop = if (pageWidth < 560f) 28f else 36f
+        val cardBottom = pageHeight - 36f
+        val cardRect = RectF(margin - 12f, cardTop, pageWidth - margin + 12f, cardBottom)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#CBD5E1")
@@ -79,7 +187,7 @@ object ReceiptPdfHelper {
         val headerRect = RectF(cardRect.left, cardRect.top, cardRect.right, cardRect.top + 14f)
         canvas.drawRoundRect(headerRect, 8f, 8f, headerBgPaint)
 
-        var y = cardRect.top + 48f
+        var y = cardRect.top + 44f
 
         // Optional Shop Logo
         if (shopProfile.logoPath.isNotBlank()) {
@@ -121,8 +229,12 @@ object ReceiptPdfHelper {
             y += 18f
         }
         if (shopProfile.address.isNotBlank()) {
-            drawCenteredWrappedText(canvas, shopProfile.address, pageWidth / 2f, y, contentWidth - 20f, subPaint)
-            y += 22f
+            val addrLines = wrapTextLines(shopProfile.address, contentWidth - 20f, subPaint)
+            addrLines.forEach { line ->
+                canvas.drawText(line, pageWidth / 2f, y, subPaint)
+                y += 17f
+            }
+            y += 6f
         }
 
         y += 8f
@@ -154,12 +266,29 @@ object ReceiptPdfHelper {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
+        val wrappedValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A")
+            textSize = 13.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+        }
 
         fun drawRow(label: String, value: String) {
             if (value.isBlank()) return
-            canvas.drawText(label, margin + 12f, y, labelPaint)
-            canvas.drawText(value, pageWidth - margin - 12f, y, valuePaint)
-            y += 28f
+            val maxSingleRowValueWidth = contentWidth - 24f - labelPaint.measureText(label) - 12f
+            if (valuePaint.measureText(value) <= maxSingleRowValueWidth) {
+                canvas.drawText(label, margin + 12f, y, labelPaint)
+                canvas.drawText(value, pageWidth - margin - 12f, y, valuePaint)
+                y += 28f
+            } else {
+                canvas.drawText(label, margin + 12f, y, labelPaint)
+                y += 20f
+                wrapTextLines(value, contentWidth - 24f, wrappedValuePaint).forEach { line ->
+                    canvas.drawText(line, margin + 12f, y, wrappedValuePaint)
+                    y += 18f
+                }
+                y += 10f
+            }
         }
 
         drawRow(strings.dateTimeLabel, ReceiptFormatter.formatTimestamp(calculation.timestamp))
@@ -180,10 +309,13 @@ object ReceiptPdfHelper {
                 textSize = 12.5f
                 textAlign = Paint.Align.LEFT
             }
-            calculation.detailsSummary.lines().take(14).forEach { line ->
-                if (y < cardRect.bottom - 140f) {
-                    canvas.drawText(line, margin + 12f, y, detailPaint)
-                    y += 18f
+            val detailMaxW = contentWidth - 24f
+            calculation.detailsSummary.lines().forEach { rawLine ->
+                wrapTextLines(rawLine, detailMaxW, detailPaint).forEach { line ->
+                    if (y < cardRect.bottom - 125f) {
+                        canvas.drawText(line, margin + 12f, y, detailPaint)
+                        y += 18f
+                    }
                 }
             }
             y += 6f
@@ -228,39 +360,47 @@ object ReceiptPdfHelper {
             textSize = 11.5f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(strings.receiptFooterBrand, pageWidth / 2f, cardRect.bottom - 26f, footerPaint)
+        canvas.drawText(strings.receiptFooterBrand, pageWidth / 2f, cardRect.bottom - 18f, footerPaint)
     }
 
-    private fun drawCenteredWrappedText(
-        canvas: Canvas,
-        text: String,
-        centerX: Float,
-        startY: Float,
-        maxWidth: Float,
-        paint: Paint
-    ) {
-        if (paint.measureText(text) <= maxWidth) {
-            canvas.drawText(text, centerX, startY, paint)
-            return
-        }
+    private fun wrapTextLines(text: String, maxWidth: Float, paint: Paint): List<String> {
+        if (text.isBlank()) return emptyList()
+        if (paint.measureText(text) <= maxWidth) return listOf(text)
+
+        val result = mutableListOf<String>()
         val words = text.split(" ")
-        val line1 = StringBuilder()
-        val line2 = StringBuilder()
-        var onFirst = true
+        val current = StringBuilder()
+
         for (word in words) {
-            if (onFirst && paint.measureText("$line1 $word".trim()) <= maxWidth) {
-                if (line1.isNotEmpty()) line1.append(" ")
-                line1.append(word)
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current.clear()
+                current.append(candidate)
             } else {
-                onFirst = false
-                if (line2.isNotEmpty()) line2.append(" ")
-                line2.append(word)
+                if (current.isNotEmpty()) {
+                    result.add(current.toString())
+                    current.clear()
+                }
+                if (paint.measureText(word) <= maxWidth) {
+                    current.append(word)
+                } else {
+                    // Split very long unbroken token safely
+                    var remaining = word
+                    while (remaining.isNotEmpty()) {
+                        var cut = remaining.length
+                        while (cut > 1 && paint.measureText(remaining.substring(0, cut)) > maxWidth) {
+                            cut--
+                        }
+                        result.add(remaining.substring(0, cut))
+                        remaining = remaining.substring(cut)
+                    }
+                }
             }
         }
-        canvas.drawText(line1.toString(), centerX, startY, paint)
-        if (line2.isNotEmpty()) {
-            canvas.drawText(line2.toString(), centerX, startY + 16f, paint)
+        if (current.isNotEmpty()) {
+            result.add(current.toString())
         }
+        return result
     }
 
     fun createShareablePdfUri(
@@ -272,6 +412,19 @@ object ReceiptPdfHelper {
         val receiptsDir = File(context.cacheDir, "receipts").apply { mkdirs() }
         val file = File(receiptsDir, "receipt_${calculation.id}_${System.currentTimeMillis()}.pdf")
         val bytes = generatePdfBytes(calculation, shopProfile, strings)
+        file.writeBytes(bytes)
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    fun createShareableJpgUri(
+        context: Context,
+        calculation: CalculationEntity,
+        shopProfile: ShopProfile,
+        strings: AppStrings
+    ): Uri {
+        val receiptsDir = File(context.cacheDir, "receipts").apply { mkdirs() }
+        val file = File(receiptsDir, "receipt_${calculation.id}_${System.currentTimeMillis()}.jpg")
+        val bytes = generateJpgBytes(calculation, shopProfile, strings)
         file.writeBytes(bytes)
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
@@ -288,6 +441,56 @@ object ReceiptPdfHelper {
         context.startActivity(chooser)
     }
 
+    fun shareJpg(context: Context, jpgUri: Uri, chooserTitle: String, captionText: String? = null) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/jpeg"
+            putExtra(Intent.EXTRA_STREAM, jpgUri)
+            if (!captionText.isNullOrBlank()) {
+                putExtra(Intent.EXTRA_TEXT, captionText)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    fun shareJpgDirectlyToWhatsApp(
+        context: Context,
+        jpgUri: Uri,
+        captionText: String,
+        strings: AppStrings
+    ) {
+        val pm = context.packageManager
+        val targetPackage = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
+            val probe = Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                setPackage(pkg)
+            }
+            probe.resolveActivity(pm) != null
+        }
+
+        if (targetPackage != null) {
+            try {
+                val waIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"
+                    setPackage(targetPackage)
+                    putExtra(Intent.EXTRA_STREAM, jpgUri)
+                    putExtra(Intent.EXTRA_TEXT, captionText)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(waIntent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Fall through to chooser fallback
+            }
+        }
+
+        Toast.makeText(context, strings.whatsappNotInstalled, Toast.LENGTH_SHORT).show()
+        shareJpg(context, jpgUri, strings.shareChooserTitle, captionText)
+    }
+
     fun writePdfToDestinationUri(
         context: Context,
         destinationUri: Uri,
@@ -297,6 +500,24 @@ object ReceiptPdfHelper {
     ): Boolean {
         return try {
             val bytes = generatePdfBytes(calculation, shopProfile, strings)
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                out.write(bytes)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun writeJpgToDestinationUri(
+        context: Context,
+        destinationUri: Uri,
+        calculation: CalculationEntity,
+        shopProfile: ShopProfile,
+        strings: AppStrings
+    ): Boolean {
+        return try {
+            val bytes = generateJpgBytes(calculation, shopProfile, strings)
             context.contentResolver.openOutputStream(destinationUri)?.use { out ->
                 out.write(bytes)
             }

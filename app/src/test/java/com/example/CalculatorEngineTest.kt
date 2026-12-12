@@ -10,6 +10,7 @@ import com.example.domain.WeightUnit
 import com.example.localization.EnglishStrings
 import com.example.receipt.ReceiptFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
@@ -187,5 +188,74 @@ class CalculatorEngineTest {
         assertEquals(0, BigDecimal("1500").compareTo(totals.totalWeightInGrams))
         assertEquals(0, BigDecimal("10").compareTo(totals.totalPieces))
         assertEquals(0, BigDecimal("210").compareTo(totals.totalAmount))
+    }
+
+    @Test
+    fun `combined bill totals include old balance in grand total without changing weight or pieces`() {
+        val items = listOf(
+            BillLineItem(
+                id = 1L,
+                mode = BillItemMode.WEIGHT,
+                itemName = "Atta",
+                pricePerKg = BigDecimal("40"),
+                weightInGrams = BigDecimal("2000"),
+                amount = BigDecimal("80")
+            ),
+            BillLineItem(
+                id = 2L,
+                mode = BillItemMode.PIECE,
+                itemName = "Oil Bottle",
+                pricePerKg = BigDecimal("150"),
+                pieceQuantity = BigDecimal("1"),
+                amount = BigDecimal("150")
+            ),
+            BillLineItem(
+                id = 3L,
+                mode = BillItemMode.OLD_BALANCE,
+                itemName = "Purana Hisab",
+                pricePerKg = BigDecimal.ZERO,
+                amount = BigDecimal("270"),
+                detailText = "12 May udhar"
+            )
+        )
+        val totals = CalculatorEngine.calculateCombinedBillTotals(items)
+        assertEquals(1, totals.weightItemCount)
+        assertEquals(1, totals.pieceItemCount)
+        assertEquals(1, totals.oldBalanceItemCount)
+        assertEquals(0, BigDecimal("2000").compareTo(totals.totalWeightInGrams))
+        assertEquals(0, BigDecimal("1").compareTo(totals.totalPieces))
+        assertEquals(0, BigDecimal("270").compareTo(totals.totalOldBalanceAmount))
+        assertEquals(0, BigDecimal("500").compareTo(totals.totalAmount))
+    }
+
+    @Test
+    fun `extractPositiveAmount handles weight, money-to-weight, normal, and invalid records`() {
+        val w2m = CalculationEntity(
+            calculationType = CalculationType.WEIGHT_TO_MONEY.key,
+            finalResult = "₹1,250.50",
+            amountDisplay = "₹1,250.50"
+        )
+        assertEquals(0, BigDecimal("1250.50").compareTo(CalculatorEngine.extractPositiveAmount(w2m)))
+
+        val m2w = CalculationEntity(
+            calculationType = CalculationType.MONEY_TO_WEIGHT.key,
+            amountDisplay = "₹350",
+            finalResult = "3 KG 500 Gram"
+        )
+        assertEquals(0, BigDecimal("350").compareTo(CalculatorEngine.extractPositiveAmount(m2w)))
+
+        val normal = CalculationEntity(
+            calculationType = CalculationType.NORMAL.key,
+            finalResult = "480",
+            detailsSummary = "400 + 80 = 480"
+        )
+        assertEquals(0, BigDecimal("480").compareTo(CalculatorEngine.extractPositiveAmount(normal)))
+
+        val zeroOrInvalid = CalculationEntity(
+            calculationType = CalculationType.NORMAL.key,
+            finalResult = "0",
+            amountDisplay = ""
+        )
+        assertNull(CalculatorEngine.extractPositiveAmount(zeroOrInvalid))
     }
 }
